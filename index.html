@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="assets/theme.css">
 <script src="assets/d3.min.js"></script>
 <script src="assets/dash.js"></script>
+<script src="assets/xlsx-lite.js"></script>
 <style>
 .cl { display: grid; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); }
 .cl-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--cds-gap-md); }
@@ -110,6 +111,10 @@
 .cl-pt th { color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); }
 .cl-pt th:first-child, .cl-pt td:first-child { text-align: left; }
 .cl-pt tr.cl-top td { font-weight: 600; background: color-mix(in srgb, var(--color-fg) 6%, transparent); }
+.cl-dl { appearance: none; font: inherit; font-size: var(--cds-font-size-caption); padding: var(--cds-pad-xs) var(--cds-pad-md); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); cursor: pointer; white-space: nowrap; }
+.cl-dl::before { content: "⤓ "; }
+.cl-dl:hover { border-color: var(--color-fg-muted); }
+.cl-dl:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
 .cl-pshare { color: var(--color-fg-muted); font-size: inherit; }
 .cl-up { color: var(--color-ok); }
 .cl-down { color: var(--color-bad); }
@@ -262,6 +267,8 @@
       <div class="cl-tools">
         <input id="cl-skuq" type="search" placeholder="품명·품번·카테고리 검색" aria-label="SKU 검색">
         <span class="cl-count"><b data-draw="sku-count" data-source="sku_period">—</b>개 SKU</span>
+        <button type="button" class="cl-dl" data-dl="client" title="지금 표에 보이는 거래처·기간·검색·정렬 그대로 받아요">엑셀 다운로드</button>
+        <button type="button" class="cl-dl" data-dl="all" title="같은 기간의 모든 거래처 SKU를 한 파일로 받아요">전체 거래처 엑셀</button>
       </div>
       <p class="cl-note"><span data-draw="yoy-note" data-sec="s" data-source="sku_period periods">—</span></p>
       <div class="cl-scroll">
@@ -1041,6 +1048,56 @@ function skuTableRows() {
       return (typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb), 'ko')) * s.dir;
     });
 }
+function skuExport(all) {
+  const v = view('s'), rg = rangeOf('s');
+  if (!v || !rg) return;
+  const c = clientOf(), pm = priceMode('s');
+  const q = (dash.params().skuq || '').trim();
+  let rows;
+  if (all) {
+    const ql = q.toLowerCase(), s = sortState.skus;
+    const cmp = (a, b) => {
+      const va = a[s.key], vb = b[s.key];
+      if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1;
+      return (typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb), 'ko')) * s.dir;
+    };
+    rows = [];
+    for (const cl of v.clients) {
+      const list = (v.skuByClient.get(cl.거래처) || []).map((r) => { const m = pm.get(cl.거래처 + '|' + r.품번); return {...r, 최다단가: m ? m.pv : null, 단가정보: m || null}; })
+        .filter((r) => !ql || (r.거래처 + ' ' + r.품명 + ' ' + r.품번 + ' ' + r.카테고리).toLowerCase().includes(ql)).sort(cmp);
+      rows.push(...list);
+    }
+  } else rows = skuTableRows();
+  const num = (x) => (x == null || x === '' ? null : Number(x));
+  const columns = [
+    ...(all ? [{title: '거래처', type: 'text', width: 26}] : []),
+    {title: '품명', type: 'text', width: 46}, {title: '품번', type: 'text', width: 13}, {title: '카테고리', type: 'text', width: 14},
+    {title: '수량', type: 'int', width: 10}, {title: '전년 같은 기간 수량', type: 'int', width: 18},
+    {title: '매출액(원, VAT 제외)', type: 'int', width: 19},
+    {title: '최다 판매단가(원, 부가세 포함)', type: 'int', width: 26}, {title: '최다 판매단가 수량 비중', type: 'pct', width: 21},
+  ];
+  const data = rows.map((r) => [
+    ...(all ? [r.거래처] : []), r.품명, r.품번, r.카테고리, num(r.수량), v.prior ? num(r.전년수량) : null, num(r.매출액),
+    r.단가정보 ? r.단가정보.pv : null, r.단가정보 ? r.단가정보.share : null,
+  ]);
+  const now = new Date(), pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const info = [
+    ['거래처', all ? `전체 거래처 (${v.clients.length}곳)` : c],
+    ['기간', `${rg.s} ~ ${rg.e}`],
+    ['전년 같은 기간', v.prior ? `${v.prior.s} ~ ${v.prior.e}` : '비교 안 함 (이번 기간이나 전년 기간에 데이터가 없는 달이 있음)'],
+    ['검색어', q || '없음'],
+    ['SKU 행 수', String(rows.length)],
+    ['기준', '수량·매출액은 기간 합계, 매출액은 VAT 제외. 최다 판매단가는 기간 중 가장 많은 수량이 팔린 단가로 ERP 판매단가와 같은 부가세 포함가(판매금액계÷수량), 반품·0원 줄 제외.'],
+    ['원본', 'ERP 일일판매실적 (데이터 갱신: ' + (document.querySelector('[data-updated]')?.textContent || '') + ')'],
+    ['내려받은 시각', stamp],
+  ];
+  xlsxDownload(`SKU판매현황_${all ? '전체거래처' : c}_${rg.s}_${rg.e}.xlsx`, [
+    {name: 'SKU 판매현황', columns, rows: data},
+    {name: '조건', columns: [{title: '항목', type: 'text', width: 18}, {title: '내용', type: 'text', width: 110}], rows: info, filter: false, freeze: false},
+  ]);
+}
+document.querySelectorAll('.cl-dl').forEach((b) => b.addEventListener('click', () => skuExport(b.dataset.dl === 'all')));
 dash.draw('sku-count', (el) => { el.textContent = view('s') ? won(skuTableRows().length) : '—'; });
 dash.draw('skus', (tb) => {
   tb.replaceChildren();
