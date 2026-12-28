@@ -145,6 +145,13 @@
 .cl-dl::before { content: "⤓ "; }
 .cl-dl:hover { border-color: var(--color-fg-muted); }
 .cl-dl:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
+.cl-fc-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-weight: 400; }
+.cl-fc-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--cds-gap-md); }
+.cl-fc-kpis > div { display: grid; gap: 2px; padding: var(--cds-pad-sm) 0; border-top: 1px solid var(--color-border-line); }
+.cl-fc-kpis span { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.cl-fc-kpis b { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 22px; font-variant-numeric: tabular-nums; }
+.cl-fc-kpis b.cl-fc-main { font-size: var(--cds-font-size-title); }
+.cl-t tfoot td { position: sticky; bottom: 0; background: var(--color-panel); border-top: 2px solid var(--color-border-line); font-weight: 600; }
 .cl-pshare { color: var(--color-fg-muted); font-size: inherit; }
 .cl-up { color: var(--color-ok); }
 .cl-down { color: var(--color-bad); }
@@ -364,6 +371,35 @@ $('mPw').onclick = () => { pop.hidden = true; openChange('menu'); };
         <span class="cl-count"><b data-draw="client-count" data-source="sku_period">—</b>곳</span>
       </div>
       <div class="cl-cards" id="client-cards" data-draw="client-cards" data-source="sku_period by_client costs"></div>
+    </div>
+
+    <div class="cl-card" id="forecast-card">
+      <div class="cl-cardhead">
+        <h3>이번 달 예상 매출 <small class="cl-fc-sub">(직매입 제외)</small></h3>
+      </div>
+      <p class="cl-note"><span data-draw="fc-note" data-source="rows clients">—</span></p>
+      <div class="cl-fc-kpis" data-draw="fc-kpis" data-source="rows clients">—</div>
+      <div class="cl-tools">
+        <input id="cl-fcq" class="cl-fcq" type="search" placeholder="거래처·채널·담당자 검색" aria-label="예상 매출 거래처 검색">
+        <span class="cl-count"><b data-draw="fc-count" data-source="rows clients">—</b>곳</span>
+      </div>
+      <div class="cl-scroll">
+        <table class="cl-t cl-fc" data-source="rows clients">
+          <thead><tr>
+            <th><button type="button" data-sort="거래처">거래처</button></th>
+            <th class="cl-hs"><button type="button" data-sort="채널">채널</button></th>
+            <th class="cl-hs"><button type="button" data-sort="담당자">담당자</button></th>
+            <th class="cl-hs"><button type="button" data-sort="유통구조">구분</button></th>
+            <th class="n"><button type="button" data-sort="누적">지금까지 매출</button></th>
+            <th class="n cl-hs"><button type="button" data-sort="일평균">일평균</button></th>
+            <th class="n" aria-sort="descending"><button type="button" data-sort="예상">예상 매출</button></th>
+            <th class="n cl-hs"><button type="button" data-sort="전년">전년 같은 달</button></th>
+            <th class="n"><button type="button" data-sort="증감">전년 대비</button></th>
+          </tr></thead>
+          <tbody data-draw="fc-rows"></tbody>
+          <tfoot data-draw="fc-foot"></tfoot>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -649,7 +685,7 @@ const pct = d3.format('.1%');
 const sgn = d3.format('+.1%');
 const compact = new Intl.NumberFormat('ko', {notation: 'compact', maximumFractionDigits: 1});
 const enc = (v) => String(v).replace(/%/g, '%25').replace(/&/g, '%26').replace(/=/g, '%3D').replace(/,/g, '%2C');
-const sortState = {cards: '매출액', skus: {key: '수량', dir: -1}};
+const sortState = {cards: '매출액', skus: {key: '수량', dir: -1}, fc: {key: '예상', dir: -1}};
 
 function okAll(ids) { return ids.every((i) => dash.data(i).status === 'ok'); }
 function ready(el, ids, kind) {
@@ -1051,6 +1087,127 @@ dash.draw('cost-note', (el) => {
     ? `카드의 공제·물류비는 ${span(c.months)} 월 마감 자료(VAT 별도) 합계이고, %는 같은 자료의 출고기준 매출액 대비예요. 마우스를 올리면 항목별 내역이 보여요.`
     : `비용은 월 마감 자료(${span(c.all)})라서, 기간에 한 달 전체가 들어간 달만 카드에 표시돼요. 이 기간에는 해당하는 달이 없어요.`;
 });
+/* ---------- 이번 달 예상 매출 (직매입 제외) ---------- */
+// 예상 매출 = 이번 달 지금까지 매출 ÷ 지난 일수 × 그 달 전체 일수. '이번 달'과 '지난 일수'는 데이터 마지막 날 기준.
+let fcCache = null;
+function forecast() {
+  const r = dash.data('rows'), c = dash.data('clients');
+  if (r.status !== 'ok' || c.status !== 'ok' || !r.data.length) return null;
+  if (fcCache && fcCache.ref === r.data && fcCache.cref === c.data) return fcCache.val;
+  let end = '';
+  for (const x of r.data) if (x.일 > end) end = x.일;
+  const month = end.slice(0, 7), y = Number(end.slice(0, 4)), m = Number(end.slice(5, 7));
+  const elapsed = Number(end.slice(8, 10)), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const prevMonth = `${y - 1}-${end.slice(5, 7)}`;
+  const meta = new Map(c.data.map((x) => [String(x.거래처), x]));
+  const months = new Set(r.data.map((x) => x.월));
+  const hasPrev = months.has(prevMonth);
+  const by = new Map();
+  for (const x of r.data) {
+    if (x.월 !== month && x.월 !== prevMonth) continue;
+    const mm = meta.get(x.거래처) || {};
+    if (mm.유통구조 === '직매입') continue;
+    let o = by.get(x.거래처);
+    if (!o) { o = {거래처: x.거래처, 채널: mm.채널 || '', 담당자: mm.담당자 || x.담당자 || '', 유통구조: mm.유통구조 || '', 누적: 0, 전년: 0}; by.set(x.거래처, o); }
+    if (x.월 === month) o.누적 += Number(x.매출액); else o.전년 += Number(x.매출액);
+  }
+  const rows = [...by.values()].filter((o) => o.누적 !== 0 || o.전년 !== 0).map((o) => {
+    const 일평균 = o.누적 / elapsed, 예상 = Math.round(일평균 * days);
+    return {...o, 일평균: Math.round(일평균), 예상, 전년: hasPrev ? o.전년 : null, 증감: hasPrev && o.전년 > 0 ? (예상 - o.전년) / o.전년 : null};
+  });
+  const direct = c.data.filter((x) => x.유통구조 === '직매입').map((x) => String(x.거래처)).sort((a, b) => a.localeCompare(b, 'ko'));
+  const val = {end, month, elapsed, days, prevMonth, hasPrev, rows, direct};
+  fcCache = {ref: r.data, cref: c.data, val};
+  return val;
+}
+function fcRows() {
+  const f = forecast();
+  if (!f) return [];
+  const p = dash.params(), q = (p.fcq || '').trim().toLowerCase(), mg = p.mgr || '', s = sortState.fc;
+  return f.rows.filter((r) => (!q || (r.거래처 + ' ' + r.채널 + ' ' + r.담당자).toLowerCase().includes(q)) && (!mg || r.담당자.split(' / ').includes(mg)))
+    .sort((a, b) => {
+      const va = a[s.key], vb = b[s.key];
+      if (va == null && vb == null) return 0; if (va == null) return 1; if (vb == null) return -1;
+      return (typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb), 'ko')) * s.dir;
+    });
+}
+dash.draw('fc-note', (el) => {
+  const f = forecast();
+  if (!f) { el.textContent = '—'; return; }
+  const mo = Number(f.month.slice(5, 7));
+  el.textContent = `${f.month.slice(0, 4)}년 ${mo}월 1~${f.elapsed}일 매출(데이터 마지막 날 ${f.end} 기준)을 ${f.elapsed}일로 나눈 일평균에 ${mo}월 전체 ${f.days}일을 곱한 값이에요. 직매입(${f.direct.join('·') || '—'})은 빼고, 매출액은 VAT 제외예요.`
+    + (f.hasPrev ? ` 전년 같은 달은 ${f.prevMonth.slice(0, 4)}년 ${mo}월 실제 매출이에요.` : '') + ' 담당자 칩으로 거르면 이 표도 같이 걸러져요.';
+});
+dash.draw('fc-kpis', (el) => {
+  const f = forecast();
+  if (!f) { el.textContent = '—'; return; }
+  const rows = fcRows();
+  const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  const cur = sum('누적'), exp = sum('예상'), prev = f.hasPrev ? sum('전년') : null;
+  const box = (label, value, main, cls) => { const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = label; const b = document.createElement('b'); b.textContent = value; if (main) b.classList.add('cl-fc-main'); if (cls) b.classList.add(cls); d.append(s, b); return d; };
+  const items = [
+    box(`예상 매출 (${Number(f.month.slice(5, 7))}월 전체)`, krw(exp), true),
+    box(`지금까지 매출 (1~${f.elapsed}일)`, krw(cur)),
+    box('일평균', krw(Math.round(cur / f.elapsed))),
+  ];
+  if (prev != null) {
+    items.push(box('전년 같은 달', krw(prev)));
+    if (prev > 0) { const ch = (exp - prev) / prev; items.push(box('예상 vs 전년', sgn(ch), false, ch >= 0 ? 'cl-up' : 'cl-down')); }
+  }
+  el.replaceChildren(...items);
+});
+dash.draw('fc-count', (el) => { el.textContent = forecast() ? won(fcRows().length) : '—'; });
+dash.draw('fc-rows', (tb) => {
+  tb.replaceChildren();
+  if (!forecast()) return;
+  const cur = clientOf();
+  for (const r of fcRows()) {
+    const tr = document.createElement('tr');
+    tr.dataset.key = r.거래처; tr.tabIndex = 0;
+    if (r.거래처 === cur) tr.setAttribute('aria-selected', 'true');
+    cell(tr, r.거래처, 'cl-name');
+    cell(tr, r.채널, 'cl-hs');
+    cell(tr, r.담당자, 'cl-hs');
+    cell(tr, r.유통구조, 'cl-hs');
+    cell(tr, won(r.누적), 'n');
+    cell(tr, won(r.일평균), 'n cl-hs');
+    const e = cell(tr, won(r.예상), 'n'); e.style.fontWeight = '600';
+    cell(tr, r.전년 == null ? '—' : won(r.전년), 'n cl-hs');
+    const g = cell(tr, r.증감 == null ? (r.전년 === 0 && r.누적 > 0 ? '신규' : '—') : sgn(r.증감), 'n');
+    if (r.증감 != null) g.classList.add(r.증감 >= 0 ? 'cl-up' : 'cl-down');
+    tb.append(tr);
+  }
+});
+dash.draw('fc-foot', (tf) => {
+  tf.replaceChildren();
+  const f = forecast();
+  if (!f) return;
+  const rows = fcRows(), sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  const cur = sum('누적'), exp = sum('예상'), prev = f.hasPrev ? sum('전년') : null;
+  const tr = document.createElement('tr');
+  cell(tr, `합계 (${rows.length}곳)`, 'cl-name');
+  cell(tr, '', 'cl-hs'); cell(tr, '', 'cl-hs'); cell(tr, '', 'cl-hs');
+  cell(tr, won(cur), 'n');
+  cell(tr, won(Math.round(cur / f.elapsed)), 'n cl-hs');
+  cell(tr, won(exp), 'n');
+  cell(tr, prev == null ? '—' : won(prev), 'n cl-hs');
+  const g = cell(tr, prev ? sgn((exp - prev) / prev) : '—', 'n');
+  if (prev) g.classList.add(exp >= prev ? 'cl-up' : 'cl-down');
+  tf.append(tr);
+});
+document.querySelectorAll('.cl-fcq').forEach((i) => i.addEventListener('input', () => dash.setParams({fcq: i.value || null})));
+document.querySelectorAll('.cl-fc').forEach((t) => t.addEventListener('click', (ev) => {
+  const b = ev.target.closest('th button[data-sort]');
+  if (b) {
+    const s = sortState.fc;
+    if (s.key === b.dataset.sort) s.dir = -s.dir; else { s.key = b.dataset.sort; s.dir = ['거래처', '채널', '담당자', '유통구조'].includes(s.key) ? 1 : -1; }
+    t.querySelectorAll('thead th').forEach((th) => { const x = th.querySelector('button[data-sort]'); if (x && x.dataset.sort === s.key) th.setAttribute('aria-sort', s.dir > 0 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort'); });
+    dash.draw('fc-rows');
+    return;
+  }
+  const tr = ev.target.closest('tbody tr[data-key]');
+  if (tr) pickClient(tr.dataset.key);
+}));
 dash.draw('client-cards', (el) => {
   if (!ready(el, ['sku_period', 'by_client', 'by_manager', 'skus', 'overview', 'periods'], 'box')) return;
   el.replaceChildren();
