@@ -146,11 +146,6 @@
 .cl-dl:hover { border-color: var(--color-fg-muted); }
 .cl-dl:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
 .cl-fc-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-weight: 400; }
-.cl-fc-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--cds-gap-md); }
-.cl-fc-kpis > div { display: grid; gap: 2px; padding: var(--cds-pad-sm) 0; border-top: 1px solid var(--color-border-line); }
-.cl-fc-kpis span { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
-.cl-fc-kpis b { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 22px; font-variant-numeric: tabular-nums; }
-.cl-fc-kpis b.cl-fc-main { font-size: var(--cds-font-size-title); }
 .cl-t tfoot td { position: sticky; bottom: 0; background: var(--color-panel); border-top: 2px solid var(--color-border-line); font-weight: 600; }
 .cl-pshare { color: var(--color-fg-muted); font-size: inherit; }
 .cl-up { color: var(--color-ok); }
@@ -378,18 +373,14 @@ $('mPw').onclick = () => { pop.hidden = true; openChange('menu'); };
         <h3>이번 달 예상 매출 <small class="cl-fc-sub">(직매입 제외)</small></h3>
       </div>
       <p class="cl-note"><span data-draw="fc-note" data-source="rows clients">—</span></p>
-      <div class="cl-fc-kpis" data-draw="fc-kpis" data-source="rows clients">—</div>
       <div class="cl-tools">
-        <input id="cl-fcq" class="cl-fcq" type="search" placeholder="거래처·채널·담당자 검색" aria-label="예상 매출 거래처 검색">
+        <input id="cl-fcq" class="cl-fcq" type="search" placeholder="거래처 검색" aria-label="예상 매출 거래처 검색">
         <span class="cl-count"><b data-draw="fc-count" data-source="rows clients">—</b>곳</span>
       </div>
       <div class="cl-scroll">
         <table class="cl-t cl-fc" data-source="rows clients">
           <thead><tr>
             <th><button type="button" data-sort="거래처">거래처</button></th>
-            <th class="cl-hs"><button type="button" data-sort="채널">채널</button></th>
-            <th class="cl-hs"><button type="button" data-sort="담당자">담당자</button></th>
-            <th class="cl-hs"><button type="button" data-sort="유통구조">구분</button></th>
             <th class="n"><button type="button" data-sort="누적">지금까지 매출</button></th>
             <th class="n cl-hs"><button type="button" data-sort="일평균">일평균</button></th>
             <th class="n" aria-sort="descending"><button type="button" data-sort="예상">예상 매출</button></th>
@@ -1138,24 +1129,6 @@ dash.draw('fc-note', (el) => {
   el.textContent = `${f.month.slice(0, 4)}년 ${mo}월 1~${f.elapsed}일 매출(데이터 마지막 날 ${f.end} 기준)을 ${f.elapsed}일로 나눈 일평균에 ${mo}월 전체 ${f.days}일을 곱한 값이에요. 직매입(${f.direct.join('·') || '—'})은 빼고, 매출액은 VAT 제외예요.`
     + (f.hasPrev ? ` 전년 같은 달은 ${f.prevMonth.slice(0, 4)}년 ${mo}월 실제 매출이에요.` : '') + ' 담당자 칩으로 거르면 이 표도 같이 걸러져요.';
 });
-dash.draw('fc-kpis', (el) => {
-  const f = forecast();
-  if (!f) { el.textContent = '—'; return; }
-  const rows = fcRows();
-  const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
-  const cur = sum('누적'), exp = sum('예상'), prev = f.hasPrev ? sum('전년') : null;
-  const box = (label, value, main, cls) => { const d = document.createElement('div'); const s = document.createElement('span'); s.textContent = label; const b = document.createElement('b'); b.textContent = value; if (main) b.classList.add('cl-fc-main'); if (cls) b.classList.add(cls); d.append(s, b); return d; };
-  const items = [
-    box(`예상 매출 (${Number(f.month.slice(5, 7))}월 전체)`, krw(exp), true),
-    box(`지금까지 매출 (1~${f.elapsed}일)`, krw(cur)),
-    box('일평균', krw(Math.round(cur / f.elapsed))),
-  ];
-  if (prev != null) {
-    items.push(box('전년 같은 달', krw(prev)));
-    if (prev > 0) { const ch = (exp - prev) / prev; items.push(box('예상 vs 전년', sgn(ch), false, ch >= 0 ? 'cl-up' : 'cl-down')); }
-  }
-  el.replaceChildren(...items);
-});
 dash.draw('fc-count', (el) => { el.textContent = forecast() ? won(fcRows().length) : '—'; });
 dash.draw('fc-rows', (tb) => {
   tb.replaceChildren();
@@ -1166,9 +1139,6 @@ dash.draw('fc-rows', (tb) => {
     tr.dataset.key = r.거래처; tr.tabIndex = 0;
     if (r.거래처 === cur) tr.setAttribute('aria-selected', 'true');
     cell(tr, r.거래처, 'cl-name');
-    cell(tr, r.채널, 'cl-hs');
-    cell(tr, r.담당자, 'cl-hs');
-    cell(tr, r.유통구조, 'cl-hs');
     cell(tr, won(r.누적), 'n');
     cell(tr, won(r.일평균), 'n cl-hs');
     const e = cell(tr, won(r.예상), 'n'); e.style.fontWeight = '600';
@@ -1186,7 +1156,6 @@ dash.draw('fc-foot', (tf) => {
   const cur = sum('누적'), exp = sum('예상'), prev = f.hasPrev ? sum('전년') : null;
   const tr = document.createElement('tr');
   cell(tr, `합계 (${rows.length}곳)`, 'cl-name');
-  cell(tr, '', 'cl-hs'); cell(tr, '', 'cl-hs'); cell(tr, '', 'cl-hs');
   cell(tr, won(cur), 'n');
   cell(tr, won(Math.round(cur / f.elapsed)), 'n cl-hs');
   cell(tr, won(exp), 'n');
