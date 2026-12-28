@@ -97,6 +97,23 @@
 .cl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--cds-gap-md); }
 .cl-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-sm); align-content: start; min-width: 0; container-type: inline-size; }
 .cl-card h3 { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
+.cl-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--cds-gap-md); }
+.cl-gcol { display: grid; gap: var(--cds-gap-xs); align-content: start; border-top: 3px solid var(--color-border-line); padding-top: var(--cds-pad-sm); }
+.cl-gcol[data-k="up"] { border-top-color: var(--color-ok); }
+.cl-gcol[data-k="down"] { border-top-color: var(--color-bad); }
+.cl-gcol[data-k="new"] { border-top-color: var(--color-fg-muted); }
+.cl-gcol h4 { margin: 0; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); }
+.cl-gcol > p { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.cl-glist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.cl-glist button { appearance: none; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-radius: var(--cds-radius); padding: 6px 8px; display: grid; gap: 1px; cursor: pointer; }
+.cl-glist button:hover { background: color-mix(in srgb, var(--color-fg) 5%, transparent); }
+.cl-glist button:focus-visible { outline: 2px solid var(--color-fg); }
+.cl-gname { font-size: var(--cds-font-size-body); overflow-wrap: anywhere; }
+.cl-gwhy { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+.cl .cl-gwhy b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+.cl .cl-gwhy b.cl-up { color: var(--color-ok); }
+.cl .cl-gwhy b.cl-down { color: var(--color-bad); }
+.cl-gnone { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); padding: 6px 8px; }
 .cl-note { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 .cl-tools { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; }
 .cl-tools input, .cl-tools select { font: inherit; font-size: var(--cds-font-size-caption); padding: var(--cds-pad-xs) var(--cds-pad-sm); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); min-width: 0; }
@@ -454,6 +471,12 @@ $('mPw').onclick = () => { pop.hidden = true; openChange('menu'); };
       </div>
     </div>
     </div>
+
+    <div class="cl-card" id="guide-card">
+      <div class="cl-cardhead"><h3>매출 드라이브 품목 가이드</h3></div>
+      <p class="cl-note"><span data-draw="guide-note" data-source="rows clients">—</span></p>
+      <div class="cl-guide" data-draw="guide" data-source="rows clients"></div>
+    </div>
   </section>
 
   <dialog class="cl-modal" id="sku-modal" aria-label="SKU 상세">
@@ -781,9 +804,10 @@ function clientOf() {
 function skuRowsOf(client) { const v = view('s'); return v && client ? v.skuByClient.get(client) || [] : []; }
 function skuOf(client) {
   const rows = skuRowsOf(client);
-  if (!rows.length) return null;
   const s = dash.params().sku;
   if (s && rows.some((r) => r.품번 === String(s))) return String(s);
+  if (s) { const d = dash.data('sku_summary'); if (d.status === 'ok' && d.data.some((r) => r.품번 === String(s) && (r.거래처 === client || r.거래처 === '전체 거래처'))) return String(s); }
+  if (!rows.length) return null;
   return rows.slice().sort((a, b) => b.수량 - a.수량)[0].품번;
 }
 function multiYear(u) { const ps = periodsOf(u); return ps.length && ps[0].slice(0, 4) !== ps[ps.length - 1].slice(0, 4); }
@@ -1341,6 +1365,94 @@ dash.draw('skus', (tb) => {
   }
 });
 
+
+/* ---------- 매출 드라이브 품목 가이드 ---------- */
+let guideCache = null;
+function guideBase() {
+  const r = dash.data('rows');
+  if (r.status !== 'ok' || !r.data.length) return null;
+  if (guideCache && guideCache.ref === r.data) return guideCache.val;
+  let end = '', start = '9999';
+  for (const x of r.data) { if (x.일 > end) end = x.일; if (x.일 < start) start = x.일; }
+  const t = Date.parse(end + 'T00:00:00Z'), day = (n) => new Date(t - n * 864e5).toISOString().slice(0, 10);
+  const w = {rs: day(27), re: end, ps: day(55), pe: day(28), ls: day(27 + 364), le: day(364), ns: day(89)};
+  const hasLy = start <= w.ls;
+  const cs = new Map(), all = new Map(), names = new Map();
+  for (const x of r.data) {
+    const d = x.일, a = Number(x.매출액), q = Number(x.수량);
+    if (!names.has(x.품번)) names.set(x.품번, x.품명);
+    const inR = d >= w.rs && d <= w.re, inP = d >= w.ps && d <= w.pe, inL = d >= w.ls && d <= w.le, inN = d >= w.ns && d <= w.re;
+    if (!(inR || inP || inL || inN)) continue;
+    let m = cs.get(x.거래처); if (!m) { m = new Map(); cs.set(x.거래처, m); }
+    let o = m.get(x.품번); if (!o) { o = {r: 0, p: 0, l: 0, n: 0, rq: 0}; m.set(x.품번, o); }
+    if (inR) { o.r += a; o.rq += q; } if (inP) o.p += a; if (inL) o.l += a; if (inN) o.n += a;
+    if (inN && a > 0) { let g = all.get(x.품번); if (!g) { g = {a: 0, c: new Map()}; all.set(x.품번, g); } g.a += a; g.c.set(x.거래처, (g.c.get(x.거래처) || 0) + a); }
+  }
+  const val = {end, w, hasLy, cs, all, names};
+  guideCache = {ref: r.data, val};
+  return val;
+}
+function guideFor(client) {
+  const g = guideBase();
+  if (!g || !client) return null;
+  const m = g.cs.get(client) || new Map(), N = 5;
+  const list = [...m.entries()].map(([k, o]) => ({품번: k, 품명: g.names.get(k) || k, ...o}));
+  const up = list.filter((o) => o.r - o.p > 0 && (o.p === 0 ? o.r >= 100000 : o.r >= o.p * 1.2))
+    .sort((a, b) => (b.r - b.p) - (a.r - a.p)).slice(0, N);
+  const down = g.hasLy ? list.filter((o) => o.l > 0 && o.l - o.r > 0 && o.r <= o.l * 0.8 && g.all.has(o.품번))
+    .sort((a, b) => (b.l - b.r) - (a.l - a.r)).slice(0, N) : null;
+  const sold = new Set(list.filter((o) => o.n > 0).map((o) => o.품번));
+  const fresh = [...g.all.entries()].filter(([k, x]) => !sold.has(k) && [...x.c.keys()].filter((c) => c !== client).length >= 3)
+    .map(([k, x]) => {
+      const others = [...x.c.entries()].filter(([c]) => c !== client).sort((a, b) => b[1] - a[1]);
+      return {품번: k, 품명: g.names.get(k) || k, a: others.reduce((s, e) => s + e[1], 0), cn: others.length, top: others.slice(0, 2).map((e) => e[0])};
+    })
+    .sort((a, b) => b.a - a.a).slice(0, N);
+  return {g, up, down, fresh};
+}
+const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+dash.draw('guide-note', (el) => {
+  const g = guideBase();
+  if (!g) { el.textContent = '—'; return; }
+  const w = g.w;
+  el.textContent = `기준: 데이터 마지막 날 ${g.end}까지 최근 4주(${md(w.rs)}~${md(w.re)}) 매출(VAT 제외). 위 구역의 기간 설정과 상관없이 늘 최신 4주로 봐요. 품목을 누르면 SKU 상세 창이 열려요.`;
+});
+dash.draw('guide', (el) => {
+  el.replaceChildren();
+  const c = clientOf(), x = guideFor(c);
+  if (!x) return;
+  const {g, up, down, fresh} = x, w = g.w;
+  const col = (k, title, hint, items, why, scope) => {
+    const d = document.createElement('div'); d.className = 'cl-gcol'; d.dataset.k = k;
+    const h = document.createElement('h4'); h.textContent = title;
+    const p = document.createElement('p'); p.textContent = hint;
+    d.append(h, p);
+    if (items == null) { const n = document.createElement('div'); n.className = 'cl-gnone'; n.textContent = '전년 같은 기간 자료가 없어요.'; d.append(n); return d; }
+    if (!items.length) { const n = document.createElement('div'); n.className = 'cl-gnone'; n.textContent = '해당하는 품목이 없어요.'; d.append(n); return d; }
+    const ul = document.createElement('ol'); ul.className = 'cl-glist';
+    for (const it of items) {
+      const li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button'; b.title = `품번 ${it.품번}`;
+      const nm = document.createElement('span'); nm.className = 'cl-gname'; nm.textContent = it.품명;
+      const wy = document.createElement('span'); wy.className = 'cl-gwhy'; wy.append(...why(it));
+      b.append(nm, wy);
+      b.addEventListener('click', () => { dash.setParams({sku: it.품번, skuscope: scope}); openSku(); });
+      li.append(b); ul.append(li);
+    }
+    d.append(ul);
+    return d;
+  };
+  const chg = (a, b) => { const e = bold(b > 0 ? sgn((a - b) / b) : '신규', a >= b ? 'cl-up' : 'cl-down'); return e; };
+  el.append(
+    col('up', '뜨는 품목 — 더 밀어주기', `바로 앞 4주(${md(w.ps)}~${md(w.pe)})보다 매출이 20% 넘게 오른 품목. 재고·노출·광고를 늘릴 후보예요.`, up,
+      (it) => ['최근 4주 ', bold(krw(it.r)), ' · 앞 4주 ', krw(it.p), ' ', chg(it.r, it.p)], 'client'),
+    col('down', '줄어든 품목 — 되살리기', `전년 같은 4주(${w.ls.slice(0, 4)}년 ${md(w.ls)}~${md(w.le)}, 요일 맞춤)보다 20% 넘게 빠진 품목(최근 90일 어디서도 안 팔린 단종 추정 품목은 뺌). 가격·행사·노출을 점검할 후보예요.`, down,
+      (it) => ['최근 4주 ', bold(krw(it.r)), ' · 전년 ', krw(it.l), ' ', chg(it.r, it.l)], 'client'),
+    col('new', '안 파는 인기 품목 — 넣어보기', '다른 거래처 3곳 이상에서 최근 90일간 팔렸는데, 이 거래처에선 90일간 판매가 없는 품목. 입점·제안 후보예요.', fresh,
+      (it) => ['다른 거래처 90일 ', bold(krw(it.a)), ` · ${it.cn}곳 (${it.top.join(', ')}${it.cn > 2 ? ' 등' : ''})`], 'all'),
+  );
+});
+
 /* ---------- SKU detail panel ---------- */
 function tabOf() {
   const t = dash.params().skutab;
@@ -1430,8 +1542,9 @@ function drawSkuBars(el, items, opt) {
 dash.draw('sd-name', (el) => {
   const k = sdKey();
   if (!k) { el.textContent = '—'; return; }
-  const r = skuRowsOf(k.client).find((x) => x.품번 === k.sku);
-  el.textContent = (r ? r.품명 : k.sku) + ' · ' + k.who;
+  const r = skuRowsOf(k.client).find((x) => x.품번 === k.sku), sk = dash.data('skus');
+  const nm = r ? r.품명 : ((sk.status === 'ok' && sk.data.find((x) => String(x.품번) === k.sku)) || {}).품명 || k.sku;
+  el.textContent = nm + ' · ' + k.who;
 });
 
 dash.draw('sd-summary', (el) => {
