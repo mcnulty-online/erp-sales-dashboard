@@ -1560,11 +1560,11 @@ dash.draw('guide', (el) => {
   };
   const chg = (a, b) => { const e = bold(b > 0 ? sgn((a - b) / b) : '신규', a >= b ? 'cl-up' : 'cl-down'); return e; };
   el.append(
-    col('up', '메인 행사', `뜨는 품목 · 바로 앞 4주(${md(w.ps)}~${md(w.pe)})보다 매출이 20% 넘게 오른 품목`, up,
+    col('up', '판매 확대', `뜨는 품목 · 바로 앞 4주(${md(w.ps)}~${md(w.pe)})보다 매출이 20% 넘게 오른 품목`, up,
       (it) => ['최근 4주 ', bold(krw(it.r)), ' · 앞 4주 ', krw(it.p), ' ', chg(it.r, it.p)], 'client'),
-    col('down', '할인 회복', `줄어든 품목 · 전년 같은 4주(${w.ls.slice(0, 4)}년 ${md(w.ls)}~${md(w.le)})보다 20% 넘게 빠진 품목(단종 추정 제외)`, down,
+    col('down', '매출 회복', `줄어든 품목 · 전년 같은 4주(${w.ls.slice(0, 4)}년 ${md(w.ls)}~${md(w.le)})보다 20% 넘게 빠진 품목(단종 추정 제외)`, down,
       (it) => ['최근 4주 ', bold(krw(it.r)), ' · 전년 ', krw(it.l), ' ', chg(it.r, it.l)], 'client'),
-    col('new', '신규 입점', '안 파는 인기 품목 · 다른 거래처 3곳 이상에서 90일간 팔렸는데 이 거래처엔 판매가 없는 품목', fresh,
+    col('new', '입점 제안', '안 파는 인기 품목 · 다른 거래처 3곳 이상에서 90일간 팔렸는데 이 거래처엔 판매가 없는 품목', fresh,
       (it) => ['다른 거래처 90일 ', bold(krw(it.a)), ` · ${it.cn}곳 (${it.top.join(', ')}${it.cn > 2 ? ' 등' : ''})`], 'all'),
   );
 });
@@ -1652,9 +1652,9 @@ function buildReport(scope) {
       const ch = (a, b) => (b > 0 ? sgn((a - b) / b) : '신규');
       const pm = promoOf(g.g.end);
       h += `<h3>매출 드라이브 품목 가이드 <small style="font-weight:400;color:#666">(${pm.now ? '지금 진행할 행사' : '다음 행사'}: ${pm.label} · 최근 4주 ${md(g.g.w.rs)}~${md(g.g.w.re)} 기준)</small></h3><div class="rp-guide">`;
-      h += `<div class="g-up"><h4>메인 행사 <small>(뜨는 품목)</small></h4>${li(g.up, (it) => `4주 ${krw(it.r)} · 앞 4주 ${krw(it.p)} (${ch(it.r, it.p)})`)}</div>`;
-      h += `<div class="g-dn"><h4>할인 회복 <small>(줄어든 품목)</small></h4>${li(g.down, (it) => `4주 ${krw(it.r)} · 전년 ${krw(it.l)} (${ch(it.r, it.l)})`)}</div>`;
-      h += `<div><h4>신규 입점 <small>(안 파는 인기 품목)</small></h4>${li(g.fresh, (it) => `다른 거래처 90일 ${krw(it.a)} · ${it.cn}곳`)}</div></div>`;
+      h += `<div class="g-up"><h4>판매 확대 <small>(뜨는 품목)</small></h4>${li(g.up, (it) => `4주 ${krw(it.r)} · 앞 4주 ${krw(it.p)} (${ch(it.r, it.p)})`)}</div>`;
+      h += `<div class="g-dn"><h4>매출 회복 <small>(줄어든 품목)</small></h4>${li(g.down, (it) => `4주 ${krw(it.r)} · 전년 ${krw(it.l)} (${ch(it.r, it.l)})`)}</div>`;
+      h += `<div><h4>입점 제안 <small>(안 파는 인기 품목)</small></h4>${li(g.fresh, (it) => `다른 거래처 90일 ${krw(it.a)} · ${it.cn}곳`)}</div></div>`;
     }
     h += '</section>';
   }
