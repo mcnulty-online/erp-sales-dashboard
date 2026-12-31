@@ -105,14 +105,21 @@
 .cl-gcol h4 { margin: 0; font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); }
 .cl-gcol > p { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 .cl-glist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.cl-glist button { appearance: none; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-radius: var(--cds-radius); padding: 6px 8px; display: grid; gap: 1px; cursor: pointer; }
-.cl-glist button:hover { background: color-mix(in srgb, var(--color-fg) 5%, transparent); }
-.cl-glist button:focus-visible { outline: 2px solid var(--color-fg); }
+.cl-glist > li > button { appearance: none; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; border-radius: var(--cds-radius); padding: 6px 8px; display: grid; gap: 1px; cursor: pointer; }
+.cl-glist > li > button:hover { background: color-mix(in srgb, var(--color-fg) 5%, transparent); }
+.cl-glist > li > button:focus-visible { outline: 2px solid var(--color-fg); }
 .cl-gname { font-size: var(--cds-font-size-body); overflow-wrap: anywhere; }
 .cl-gwhy { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
 .cl .cl-gwhy b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
 .cl .cl-gwhy b.cl-up { color: var(--color-ok); }
 .cl .cl-gwhy b.cl-down { color: var(--color-bad); }
+.cl-gsol { margin: 2px 8px 8px; padding: var(--cds-pad-sm) var(--cds-pad-md); border-radius: var(--cds-radius); background: color-mix(in srgb, var(--color-fg) 6%, transparent); display: grid; gap: var(--cds-gap-xs); font-size: var(--cds-font-size-caption); }
+.cl .cl-gsol b { font-weight: var(--cds-font-weight-medium); color: var(--color-fg); }
+.cl .cl-gsol b.cl-up { color: var(--color-ok); } .cl .cl-gsol b.cl-down { color: var(--color-bad); }
+.cl-gsol ol { margin: 0; padding-left: 1.2em; display: grid; gap: 3px; }
+.cl-gsol-next { margin: 0; color: var(--color-fg-muted); }
+.cl-gsol .cl-dl { justify-self: start; }
+.cl-glist > li > button[aria-expanded=true] { background: color-mix(in srgb, var(--color-fg) 5%, transparent); }
 .cl-gnone { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); padding: 6px 8px; }
 .cl-rep { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-xs); }
 .cl-rep select { font: inherit; font-size: var(--cds-font-size-caption); padding: var(--cds-pad-xs) var(--cds-pad-sm); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); }
@@ -1413,7 +1420,7 @@ dash.draw('skus', (tb) => {
 
 
 /* ---------- 매출 드라이브 품목 가이드 ---------- */
-let guideCache = null;
+let guideCache = null, guideOpen = null;
 function guideBase() {
   const r = dash.data('rows');
   if (r.status !== 'ok' || !r.data.length) return null;
@@ -1430,9 +1437,9 @@ function guideBase() {
     const inR = d >= w.rs && d <= w.re, inP = d >= w.ps && d <= w.pe, inL = d >= w.ls && d <= w.le, inN = d >= w.ns && d <= w.re;
     if (!(inR || inP || inL || inN)) continue;
     let m = cs.get(x.거래처); if (!m) { m = new Map(); cs.set(x.거래처, m); }
-    let o = m.get(x.품번); if (!o) { o = {r: 0, p: 0, l: 0, n: 0, rq: 0}; m.set(x.품번, o); }
-    if (inR) { o.r += a; o.rq += q; } if (inP) o.p += a; if (inL) o.l += a; if (inN) o.n += a;
-    if (inN && a > 0) { let g = all.get(x.품번); if (!g) { g = {a: 0, c: new Map()}; all.set(x.품번, g); } g.a += a; g.c.set(x.거래처, (g.c.get(x.거래처) || 0) + a); }
+    let o = m.get(x.품번); if (!o) { o = {r: 0, p: 0, l: 0, n: 0, rq: 0, lq: 0}; m.set(x.품번, o); }
+    if (inR) { o.r += a; o.rq += q; } if (inP) o.p += a; if (inL) { o.l += a; o.lq += q; } if (inN) o.n += a;
+    if (inN && a > 0) { let g = all.get(x.품번); if (!g) { g = {a: 0, c: new Map(), cq: new Map()}; all.set(x.품번, g); } g.a += a; g.c.set(x.거래처, (g.c.get(x.거래처) || 0) + a); g.cq.set(x.거래처, (g.cq.get(x.거래처) || 0) + q); }
   }
   const val = {end, w, hasLy, cs, all, names};
   guideCache = {ref: r.data, val};
@@ -1441,7 +1448,8 @@ function guideBase() {
 function guideFor(client) {
   const g = guideBase();
   if (!g || !client) return null;
-  const m = g.cs.get(client) || new Map(), N = 5;
+  const m = g.cs.get(client) || new Map(), N = 5, cd = dash.data('clients');
+  const directSet = new Set(cd.status === 'ok' ? cd.data.filter((r) => r.유통구조 === '직매입').map((r) => String(r.거래처)) : []);
   const list = [...m.entries()].map(([k, o]) => ({품번: k, 품명: g.names.get(k) || k, ...o}));
   const up = list.filter((o) => o.r - o.p > 0 && (o.p === 0 ? o.r >= 100000 : o.r >= o.p * 1.2))
     .sort((a, b) => (b.r - b.p) - (a.r - a.p)).slice(0, N);
@@ -1451,7 +1459,9 @@ function guideFor(client) {
   const fresh = [...g.all.entries()].filter(([k, x]) => !sold.has(k) && [...x.c.keys()].filter((c) => c !== client).length >= 3)
     .map(([k, x]) => {
       const others = [...x.c.entries()].filter(([c]) => c !== client).sort((a, b) => b[1] - a[1]);
-      return {품번: k, 품명: g.names.get(k) || k, a: others.reduce((s, e) => s + e[1], 0), cn: others.length, top: others.slice(0, 2).map((e) => e[0])};
+      const q = others.reduce((s, e) => s + (x.cq.get(e[0]) || 0), 0);
+      const nd = others.filter(([c2]) => !directSet.has(c2)), ndq = nd.reduce((s, e) => s + (x.cq.get(e[0]) || 0), 0), nda = nd.reduce((s, e) => s + e[1], 0);
+      return {품번: k, 품명: g.names.get(k) || k, a: others.reduce((s, e) => s + e[1], 0), q, cn: others.length, top: others.slice(0, 2).map((e) => e[0]), top3: others.slice(0, 3), price: ndq > 0 ? nda / ndq : q > 0 ? x.a / q : null, priceDirect: !(ndq > 0)};
     })
     .sort((a, b) => b.a - a.a).slice(0, N);
   return {g, up, down, fresh};
@@ -1475,19 +1485,47 @@ function promoOf(ref) {
   const left = (e) => (Date.parse(e.e) - Date.parse(ref)) / 864e5;
   const cur = ev.find((e) => e.s <= ref && ref <= e.e && left(e) > 5);
   const o = cur || ev.find((e) => e.s > ref);
-  return {...o, now: !!cur, label: `${o.name}(${md(o.s)}~${md(o.e)})`};
+  const lab = (e) => `${e.name}(${md(e.s)}~${md(e.e)})`;
+  const nexts = ev.filter((e) => e.s > o.s).slice(0, 3).map(lab);
+  const days = Math.max(1, Math.round((Date.parse(o.e) - Date.parse(o.s > ref ? o.s : ref)) / 864e5) + (o.s > ref ? 1 : 0));
+  return {...o, now: !!cur, label: lab(o), nexts, days};
 }
 dash.draw('guide-note', (el) => {
   const g = guideBase();
   if (!g) { el.textContent = '—'; return; }
   const w = g.w, pm = promoOf(g.end);
-  el.replaceChildren(txt(pm.now ? '지금 진행할 행사: ' : '다음 행사: ', bold(pm.label), ` · 데이터 마지막 날 ${g.end}까지 최근 4주(${md(w.rs)}~${md(w.re)}) 매출(VAT 제외)로 골랐어요. 위 구역의 기간 설정과 상관없이 늘 최신 4주로 봐요. 품목을 누르면 SKU 상세 창이 열려요.`));
+  el.replaceChildren(txt(pm.now ? '지금 진행할 행사: ' : '다음 행사: ', bold(pm.label), ` · 데이터 마지막 날 ${g.end}까지 최근 4주(${md(w.rs)}~${md(w.re)}) 매출(VAT 제외)로 골랐어요. 위 구역의 기간 설정과 상관없이 늘 최신 4주로 봐요. 품목을 누르면 해결방안이 펼쳐져요.`));
 });
 dash.draw('guide', (el) => {
   el.replaceChildren();
   const c = clientOf(), x = guideFor(c);
   if (!x) return;
-  const {g, up, down, fresh} = x, w = g.w, pm = promoOf(g.end).name;
+  const {g, up, down, fresh} = x, w = g.w, ev = promoOf(g.end);
+  const step = (...parts) => { const li = document.createElement('li'); li.append(...parts); return li; };
+  const sol = {
+    up: (it) => {
+      const per = it.rq / 28, need = Math.round(per * ev.days);
+      return [
+        step(bold(ev.label), ' 대표 상품으로 걸고 상단 노출·광고를 집중하세요.'),
+        step('재고: 최근 4주 ', bold(won(it.rq) + '개'), ` 팔림(하루 약 ${won(Math.round(per))}개). 행사 ${ev.now ? '남은' : ''} ${ev.days}일 동안 지금 속도로만 약 `, bold(won(need) + '개'), ' 필요해요. 행사 땐 더 나가니 여유 있게 확보하세요.'),
+        step('할인 폭은 작게, 묶음·사은품 구성으로 객단가를 지키세요.'),
+      ];
+    },
+    down: (it) => {
+      const out = [step(bold(ev.label), '에 할인·쿠폰을 걸어 전년 수준(4주 ', bold(krw(it.l)), ')까지 회복을 목표로 하세요.')];
+      if (it.rq > 0 && it.lq > 0) {
+        const pn = it.r / it.rq, pl = it.l / it.lq, d = (pn - pl) / pl;
+        out.push(step('평균 판매단가 최근 ', bold(won(Math.round(pn)) + '원'), ' / 전년 ', won(Math.round(pl)) + '원 ', bold(sgn(d), d > 0 ? 'cl-down' : 'cl-up'), d > 0.03 ? ' — 값이 올랐어요. 가격 경쟁력부터 점검하세요.' : ' — 가격 문제는 아니에요. 노출·리뷰 쪽을 보세요.'));
+      } else out.push(step('최근 4주 판매가 없어요. 품절·판매중지·상품 노출 누락부터 확인하세요.'));
+      out.push(step('상세페이지·리뷰·검색 순위를 점검하세요.'));
+      return out;
+    },
+    new: (it) => [
+      step(bold(ev.label), ' 기획전에 신규 등록을 제안하세요.'),
+      step('잘 팔리는 곳(90일): ', ...it.top3.flatMap(([c, a], i) => [i ? ', ' : '', `${c} `, bold(krw(a))])),
+      step('참고 판매가: 다른 거래처 평균 ', bold(it.price ? won(Math.round(it.price)) + '원' : '—'), it.priceDirect ? ' (직매입 공급가 기준, VAT 제외)' : ' (직매입 제외, VAT 제외)'),
+    ],
+  };
   const col = (k, title, hint, items, why, scope) => {
     const d = document.createElement('div'); d.className = 'cl-gcol'; d.dataset.k = k;
     const h = document.createElement('h4'); h.textContent = title;
@@ -1497,24 +1535,36 @@ dash.draw('guide', (el) => {
     if (!items.length) { const n = document.createElement('div'); n.className = 'cl-gnone'; n.textContent = '해당하는 품목이 없어요.'; d.append(n); return d; }
     const ul = document.createElement('ol'); ul.className = 'cl-glist';
     for (const it of items) {
+      const key = c + '|' + k + '|' + it.품번, open = guideOpen === key;
       const li = document.createElement('li'), b = document.createElement('button');
-      b.type = 'button'; b.title = `품번 ${it.품번}`;
+      b.type = 'button'; b.title = `품번 ${it.품번} · 눌러서 해결방안 보기`; b.setAttribute('aria-expanded', String(open));
       const nm = document.createElement('span'); nm.className = 'cl-gname'; nm.textContent = it.품명;
       const wy = document.createElement('span'); wy.className = 'cl-gwhy'; wy.append(...why(it));
       b.append(nm, wy);
-      b.addEventListener('click', () => { dash.setParams({sku: it.품번, skuscope: scope}); openSku(); });
-      li.append(b); ul.append(li);
+      b.addEventListener('click', () => { guideOpen = open ? null : key; dash.draw('guide'); });
+      li.append(b);
+      if (open) {
+        const box = document.createElement('div'); box.className = 'cl-gsol';
+        const t = document.createElement('b'); t.className = 'cl-gsol-t'; t.textContent = '해결방안';
+        const ol = document.createElement('ol'); ol.append(...sol[k](it));
+        const nx = document.createElement('p'); nx.className = 'cl-gsol-next'; nx.textContent = `이후 행사: ${ev.nexts.join(' → ')}`;
+        const go = document.createElement('button'); go.type = 'button'; go.className = 'cl-dl'; go.textContent = 'SKU 상세 보기';
+        go.addEventListener('click', () => { dash.setParams({sku: it.품번, skuscope: scope}); openSku(); });
+        box.append(t, ol, nx, go);
+        li.append(box);
+      }
+      ul.append(li);
     }
     d.append(ul);
     return d;
   };
   const chg = (a, b) => { const e = bold(b > 0 ? sgn((a - b) / b) : '신규', a >= b ? 'cl-up' : 'cl-down'); return e; };
   el.append(
-    col('up', `뜨는 품목 → ${pm} 메인 상품으로 행사 진행`, `바로 앞 4주(${md(w.ps)}~${md(w.pe)})보다 매출이 20% 넘게 오른 품목. 행사 대표 상품으로 걸고 재고를 넉넉히 확보하세요.`, up,
+    col('up', '메인 행사', `뜨는 품목 · 바로 앞 4주(${md(w.ps)}~${md(w.pe)})보다 매출이 20% 넘게 오른 품목`, up,
       (it) => ['최근 4주 ', bold(krw(it.r)), ' · 앞 4주 ', krw(it.p), ' ', chg(it.r, it.p)], 'client'),
-    col('down', `줄어든 품목 → ${pm} 할인 행사로 판매 회복`, `전년 같은 4주(${w.ls.slice(0, 4)}년 ${md(w.ls)}~${md(w.le)}, 요일 맞춤)보다 20% 넘게 빠진 품목(단종 추정 품목은 뺌). 할인·쿠폰으로 다시 끌어올리세요.`, down,
+    col('down', '할인 회복', `줄어든 품목 · 전년 같은 4주(${w.ls.slice(0, 4)}년 ${md(w.ls)}~${md(w.le)})보다 20% 넘게 빠진 품목(단종 추정 제외)`, down,
       (it) => ['최근 4주 ', bold(krw(it.r)), ' · 전년 ', krw(it.l), ' ', chg(it.r, it.l)], 'client'),
-    col('new', `안 파는 인기 품목 → ${pm} 기획전에 신규 입점 제안`, '다른 거래처 3곳 이상에서 최근 90일간 팔렸는데, 이 거래처에선 90일간 판매가 없는 품목. 행사 기획전에 넣자고 제안하세요.', fresh,
+    col('new', '신규 입점', '안 파는 인기 품목 · 다른 거래처 3곳 이상에서 90일간 팔렸는데 이 거래처엔 판매가 없는 품목', fresh,
       (it) => ['다른 거래처 90일 ', bold(krw(it.a)), ` · ${it.cn}곳 (${it.top.join(', ')}${it.cn > 2 ? ' 등' : ''})`], 'all'),
   );
 });
@@ -1602,9 +1652,9 @@ function buildReport(scope) {
       const ch = (a, b) => (b > 0 ? sgn((a - b) / b) : '신규');
       const pm = promoOf(g.g.end);
       h += `<h3>매출 드라이브 품목 가이드 <small style="font-weight:400;color:#666">(${pm.now ? '지금 진행할 행사' : '다음 행사'}: ${pm.label} · 최근 4주 ${md(g.g.w.rs)}~${md(g.g.w.re)} 기준)</small></h3><div class="rp-guide">`;
-      h += `<div class="g-up"><h4>뜨는 품목 → ${pm.name} 메인 상품으로 행사 진행</h4>${li(g.up, (it) => `4주 ${krw(it.r)} · 앞 4주 ${krw(it.p)} (${ch(it.r, it.p)})`)}</div>`;
-      h += `<div class="g-dn"><h4>줄어든 품목 → ${pm.name} 할인 행사로 판매 회복</h4>${li(g.down, (it) => `4주 ${krw(it.r)} · 전년 ${krw(it.l)} (${ch(it.r, it.l)})`)}</div>`;
-      h += `<div><h4>안 파는 인기 품목 → ${pm.name} 기획전에 신규 입점 제안</h4>${li(g.fresh, (it) => `다른 거래처 90일 ${krw(it.a)} · ${it.cn}곳`)}</div></div>`;
+      h += `<div class="g-up"><h4>메인 행사 <small>(뜨는 품목)</small></h4>${li(g.up, (it) => `4주 ${krw(it.r)} · 앞 4주 ${krw(it.p)} (${ch(it.r, it.p)})`)}</div>`;
+      h += `<div class="g-dn"><h4>할인 회복 <small>(줄어든 품목)</small></h4>${li(g.down, (it) => `4주 ${krw(it.r)} · 전년 ${krw(it.l)} (${ch(it.r, it.l)})`)}</div>`;
+      h += `<div><h4>신규 입점 <small>(안 파는 인기 품목)</small></h4>${li(g.fresh, (it) => `다른 거래처 90일 ${krw(it.a)} · ${it.cn}곳`)}</div></div>`;
     }
     h += '</section>';
   }
