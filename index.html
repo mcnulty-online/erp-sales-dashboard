@@ -120,7 +120,7 @@
 @media print {
   @page { size: A4; margin: 11mm 10mm; }
   body.cl-printing > *:not(#report) { display: none !important; }
-  body.cl-printing { background: #fff !important; }
+  html:has(body.cl-printing), body.cl-printing, body.cl-printing #report { background: #fff !important; }
   body.cl-printing #report { display: block; }
 }
 #report { color: #111; background: #fff; font-size: 9pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
@@ -1457,17 +1457,37 @@ function guideFor(client) {
   return {g, up, down, fresh};
 }
 const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+/* 행사 달력: 데이터 마지막 날 기준으로 지금 진행 중이거나 다음에 올 판촉 시즌. 설·추석은 우주항공청 월력요항 기준 양력 날짜 */
+const HOLI = {2025: ['2025-01-29', '2025-10-06'], 2026: ['2026-02-17', '2026-09-25'], 2027: ['2027-02-07', '2027-09-15'], 2028: ['2028-01-26', '2028-10-03']};
+const dshift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+function promoOf(ref) {
+  const y0 = Number(ref.slice(0, 4)), ev = [];
+  for (const y of [y0 - 1, y0, y0 + 1]) {
+    ev.push({name: '연말연초 세일', s: `${y - 1}-12-15`, e: `${y}-01-10`});
+    if (HOLI[y]) ev.push({name: '설 선물세트 행사', s: dshift(HOLI[y][0], -25), e: dshift(HOLI[y][0], -2)});
+    ev.push({name: '봄 신학기 세일', s: `${y}-02-20`, e: `${y}-03-20`});
+    ev.push({name: '가정의 달 선물 행사', s: `${y}-04-25`, e: `${y}-05-15`});
+    ev.push({name: '여름 아이스커피 시즌 행사', s: `${y}-06-01`, e: `${y}-08-15`});
+    if (HOLI[y]) ev.push({name: '추석 선물세트 행사', s: dshift(HOLI[y][1], -25), e: dshift(HOLI[y][1], -2)});
+    ev.push({name: '블프·십일절 11월 쇼핑 페스타', s: `${y}-11-01`, e: `${y}-11-30`});
+  }
+  ev.sort((a, b) => a.s.localeCompare(b.s));
+  const left = (e) => (Date.parse(e.e) - Date.parse(ref)) / 864e5;
+  const cur = ev.find((e) => e.s <= ref && ref <= e.e && left(e) > 5);
+  const o = cur || ev.find((e) => e.s > ref);
+  return {...o, now: !!cur, label: `${o.name}(${md(o.s)}~${md(o.e)})`};
+}
 dash.draw('guide-note', (el) => {
   const g = guideBase();
   if (!g) { el.textContent = '—'; return; }
-  const w = g.w;
-  el.textContent = `기준: 데이터 마지막 날 ${g.end}까지 최근 4주(${md(w.rs)}~${md(w.re)}) 매출(VAT 제외). 위 구역의 기간 설정과 상관없이 늘 최신 4주로 봐요. 품목을 누르면 SKU 상세 창이 열려요.`;
+  const w = g.w, pm = promoOf(g.end);
+  el.replaceChildren(txt(pm.now ? '지금 진행할 행사: ' : '다음 행사: ', bold(pm.label), ` · 데이터 마지막 날 ${g.end}까지 최근 4주(${md(w.rs)}~${md(w.re)}) 매출(VAT 제외)로 골랐어요. 위 구역의 기간 설정과 상관없이 늘 최신 4주로 봐요. 품목을 누르면 SKU 상세 창이 열려요.`));
 });
 dash.draw('guide', (el) => {
   el.replaceChildren();
   const c = clientOf(), x = guideFor(c);
   if (!x) return;
-  const {g, up, down, fresh} = x, w = g.w;
+  const {g, up, down, fresh} = x, w = g.w, pm = promoOf(g.end).name;
   const col = (k, title, hint, items, why, scope) => {
     const d = document.createElement('div'); d.className = 'cl-gcol'; d.dataset.k = k;
     const h = document.createElement('h4'); h.textContent = title;
@@ -1490,11 +1510,11 @@ dash.draw('guide', (el) => {
   };
   const chg = (a, b) => { const e = bold(b > 0 ? sgn((a - b) / b) : '신규', a >= b ? 'cl-up' : 'cl-down'); return e; };
   el.append(
-    col('up', '뜨는 품목 — 더 밀어주기', `바로 앞 4주(${md(w.ps)}~${md(w.pe)})보다 매출이 20% 넘게 오른 품목. 재고·노출·광고를 늘릴 후보예요.`, up,
+    col('up', `뜨는 품목 → ${pm} 메인 상품으로 행사 진행`, `바로 앞 4주(${md(w.ps)}~${md(w.pe)})보다 매출이 20% 넘게 오른 품목. 행사 대표 상품으로 걸고 재고를 넉넉히 확보하세요.`, up,
       (it) => ['최근 4주 ', bold(krw(it.r)), ' · 앞 4주 ', krw(it.p), ' ', chg(it.r, it.p)], 'client'),
-    col('down', '줄어든 품목 — 되살리기', `전년 같은 4주(${w.ls.slice(0, 4)}년 ${md(w.ls)}~${md(w.le)}, 요일 맞춤)보다 20% 넘게 빠진 품목(최근 90일 어디서도 안 팔린 단종 추정 품목은 뺌). 가격·행사·노출을 점검할 후보예요.`, down,
+    col('down', `줄어든 품목 → ${pm} 할인 행사로 판매 회복`, `전년 같은 4주(${w.ls.slice(0, 4)}년 ${md(w.ls)}~${md(w.le)}, 요일 맞춤)보다 20% 넘게 빠진 품목(단종 추정 품목은 뺌). 할인·쿠폰으로 다시 끌어올리세요.`, down,
       (it) => ['최근 4주 ', bold(krw(it.r)), ' · 전년 ', krw(it.l), ' ', chg(it.r, it.l)], 'client'),
-    col('new', '안 파는 인기 품목 — 넣어보기', '다른 거래처 3곳 이상에서 최근 90일간 팔렸는데, 이 거래처에선 90일간 판매가 없는 품목. 입점·제안 후보예요.', fresh,
+    col('new', `안 파는 인기 품목 → ${pm} 기획전에 신규 입점 제안`, '다른 거래처 3곳 이상에서 최근 90일간 팔렸는데, 이 거래처에선 90일간 판매가 없는 품목. 행사 기획전에 넣자고 제안하세요.', fresh,
       (it) => ['다른 거래처 90일 ', bold(krw(it.a)), ` · ${it.cn}곳 (${it.top.join(', ')}${it.cn > 2 ? ' 등' : ''})`], 'all'),
   );
 });
@@ -1580,10 +1600,11 @@ function buildReport(scope) {
     if (g) {
       const li = (arr, fn) => (arr == null ? '<p class="rp-note">전년 자료 없음</p>' : arr.length ? '<ol>' + arr.map((it) => `<li>${esc(it.품명)}<small>${fn(it)}</small></li>`).join('') + '</ol>' : '<p class="rp-note">해당 품목 없음</p>');
       const ch = (a, b) => (b > 0 ? sgn((a - b) / b) : '신규');
-      h += `<h3>매출 드라이브 품목 가이드 <small style="font-weight:400;color:#666">(최근 4주 ${md(g.g.w.rs)}~${md(g.g.w.re)} 기준)</small></h3><div class="rp-guide">`;
-      h += `<div class="g-up"><h4>뜨는 품목 — 더 밀어주기</h4>${li(g.up, (it) => `4주 ${krw(it.r)} · 앞 4주 ${krw(it.p)} (${ch(it.r, it.p)})`)}</div>`;
-      h += `<div class="g-dn"><h4>줄어든 품목 — 되살리기</h4>${li(g.down, (it) => `4주 ${krw(it.r)} · 전년 ${krw(it.l)} (${ch(it.r, it.l)})`)}</div>`;
-      h += `<div><h4>안 파는 인기 품목 — 넣어보기</h4>${li(g.fresh, (it) => `다른 거래처 90일 ${krw(it.a)} · ${it.cn}곳`)}</div></div>`;
+      const pm = promoOf(g.g.end);
+      h += `<h3>매출 드라이브 품목 가이드 <small style="font-weight:400;color:#666">(${pm.now ? '지금 진행할 행사' : '다음 행사'}: ${pm.label} · 최근 4주 ${md(g.g.w.rs)}~${md(g.g.w.re)} 기준)</small></h3><div class="rp-guide">`;
+      h += `<div class="g-up"><h4>뜨는 품목 → ${pm.name} 메인 상품으로 행사 진행</h4>${li(g.up, (it) => `4주 ${krw(it.r)} · 앞 4주 ${krw(it.p)} (${ch(it.r, it.p)})`)}</div>`;
+      h += `<div class="g-dn"><h4>줄어든 품목 → ${pm.name} 할인 행사로 판매 회복</h4>${li(g.down, (it) => `4주 ${krw(it.r)} · 전년 ${krw(it.l)} (${ch(it.r, it.l)})`)}</div>`;
+      h += `<div><h4>안 파는 인기 품목 → ${pm.name} 기획전에 신규 입점 제안</h4>${li(g.fresh, (it) => `다른 거래처 90일 ${krw(it.a)} · ${it.cn}곳`)}</div></div>`;
     }
     h += '</section>';
   }
