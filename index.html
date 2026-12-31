@@ -114,6 +114,44 @@
 .cl .cl-gwhy b.cl-up { color: var(--color-ok); }
 .cl .cl-gwhy b.cl-down { color: var(--color-bad); }
 .cl-gnone { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); padding: 6px 8px; }
+.cl-rep { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-gap-xs); }
+.cl-rep select { font: inherit; font-size: var(--cds-font-size-caption); padding: var(--cds-pad-xs) var(--cds-pad-sm); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); }
+#report { display: none; }
+@media print {
+  @page { size: A4; margin: 11mm 10mm; }
+  body.cl-printing > *:not(#report) { display: none !important; }
+  body.cl-printing { background: #fff !important; }
+  body.cl-printing #report { display: block; }
+}
+#report { color: #111; background: #fff; font-size: 9pt; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-variant-numeric: tabular-nums; }
+#report .rp-page { break-after: page; }
+#report .rp-page:last-child { break-after: auto; }
+#report h1 { font-size: 17pt; margin: 0 0 1mm; font-weight: 700; }
+#report h2 { font-size: 14pt; margin: 0 0 1mm; font-weight: 700; }
+#report h3 { font-size: 10pt; margin: 5mm 0 1.5mm; font-weight: 700; }
+#report .rp-sub { color: #555; font-size: 8.5pt; margin: 0 0 4mm; }
+#report .rp-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2mm; margin: 0 0 2mm; }
+#report .rp-kpis div { border: 1px solid #ddd; border-radius: 2mm; padding: 2mm 2.5mm; }
+#report .rp-kpis span { display: block; color: #666; font-size: 7.5pt; }
+#report .rp-kpis b { font-size: 11.5pt; font-weight: 700; }
+#report table { width: 100%; border-collapse: collapse; font-size: 8pt; }
+#report th, #report td { padding: 1.1mm 1.5mm; border-bottom: 0.3mm solid #e3e3e3; text-align: right; white-space: nowrap; }
+#report th { color: #555; font-weight: 600; border-bottom: 0.4mm solid #999; background: #f5f5f5; }
+#report thead { display: table-header-group; }
+#report tr { break-inside: avoid; }
+#report td.l, #report th.l { text-align: left; white-space: normal; }
+#report tfoot { display: table-row-group; }
+#report tfoot td { font-weight: 700; border-top: 0.4mm solid #999; }
+#report .up { color: #1a7f37; } #report .dn { color: #c62828; }
+#report .rp-note { color: #666; font-size: 7.5pt; margin: 1mm 0 0; }
+#report .rp-guide { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; }
+#report .rp-guide > div { border-top: 1mm solid #999; padding-top: 1.5mm; }
+#report .rp-guide > div.g-up { border-color: #1a7f37; } #report .rp-guide > div.g-dn { border-color: #c62828; }
+#report .rp-guide h4 { margin: 0 0 1mm; font-size: 8.5pt; }
+#report .rp-guide ol { margin: 0; padding-left: 4mm; font-size: 7.5pt; }
+#report .rp-guide li { margin-bottom: 1mm; break-inside: avoid; }
+#report .rp-guide li small { display: block; color: #666; }
+#report svg { display: block; width: 100%; height: auto; }
 .cl-note { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
 .cl-tools { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; }
 .cl-tools input, .cl-tools select { font: inherit; font-size: var(--cds-font-size-caption); padding: var(--cds-pad-xs) var(--cds-pad-sm); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); min-width: 0; }
@@ -346,6 +384,14 @@ $('mPw').onclick = () => { pop.hidden = true; openChange('menu'); };
       <h1 class="cl-title">온라인팀 거래처 매출 대시보드</h1>
       <p class="cl-sub">ERP 일일판매실적 · <b data-draw="range" data-source="overview">—</b> · 판매금액은 VAT 제외 원화 · 구역마다 기간을 따로 정할 수 있어요</p>
       <p class="cl-lede">전체 기간 매출 1위 거래처는 <b data-draw="top-name" data-source="by_client" data-field="거래처" data-row="0">—</b>, 전체 매출의 <b data-draw="top-share" data-source="by_client" data-field="비중" data-row="0">—</b>를 차지합니다.</p>
+    </div>
+    <div class="cl-rep">
+      <select id="rep-scope" aria-label="보고서 범위">
+        <option value="all">전체 거래처</option>
+        <option value="mgr">선택한 담당자 거래처</option>
+        <option value="client">선택한 거래처만</option>
+      </select>
+      <button type="button" class="cl-dl" id="rep-btn" title="'거래처별 매출액' 구역의 기간으로 만들어요. 인쇄 창에서 'PDF로 저장'을 고르세요">PDF 보고서</button>
     </div>
   </header>
 
@@ -1453,6 +1499,116 @@ dash.draw('guide', (el) => {
   );
 });
 
+
+/* ---------- PDF 보고서 ---------- */
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const chgCell = (a, b) => (b == null ? '<td>—</td>' : b > 0 ? `<td class="${a >= b ? 'up' : 'dn'}">${sgn((a - b) / b)}</td>` : `<td>${a > 0 ? '신규' : '—'}</td>`);
+function repMonthly() {
+  const r = dash.data('rows');
+  if (r.status !== 'ok') return null;
+  const m = new Map();
+  for (const x of r.data) { const k = x.거래처 + '|' + x.월; m.set(k, (m.get(k) || 0) + Number(x.매출액)); }
+  return m;
+}
+function repChart(client, mm, endMonth) {
+  const months = [];
+  let y = Number(endMonth.slice(0, 4)), mo = Number(endMonth.slice(5, 7));
+  for (let i = 0; i < 12; i++) { months.unshift(`${y}-${String(mo).padStart(2, '0')}`); mo--; if (!mo) { mo = 12; y--; } }
+  const cur = months.map((k) => mm.get(client + '|' + k) || 0);
+  const prv = months.map((k) => mm.get(client + '|' + (Number(k.slice(0, 4)) - 1) + k.slice(4)) || 0);
+  const W = 680, H = 170, L = 6, B = 22, T = 14, max = Math.max(1, ...cur, ...prv), bw = (W - L * 2) / 12;
+  const yy = (v) => H - B - (v / max) * (H - B - T);
+  let g = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-size="9" font-family="inherit">`;
+  g += `<line x1="${L}" x2="${W - L}" y1="${H - B}" y2="${H - B}" stroke="#999" stroke-width="0.6"/>`;
+  months.forEach((k, i) => {
+    const x = L + i * bw, w = bw * 0.34;
+    g += `<rect x="${x + bw * 0.14}" y="${yy(prv[i])}" width="${w}" height="${H - B - yy(prv[i])}" fill="#cfcfcf"/>`;
+    g += `<rect x="${x + bw * 0.5}" y="${yy(cur[i])}" width="${w}" height="${H - B - yy(cur[i])}" fill="${dash.colors[0]}"/>`;
+    if (cur[i]) g += `<text x="${x + bw * 0.5 + w / 2}" y="${yy(cur[i]) - 3}" text-anchor="middle" fill="#333" font-size="8">${won(Math.round(cur[i] / 1e4))}</text>`;
+    g += `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" fill="#555">${k.slice(2, 4)}.${Number(k.slice(5, 7))}월</text>`;
+  });
+  return g + '</svg>';
+}
+function buildReport(scope) {
+  const v = view('c');
+  if (!v) return null;
+  const p = dash.params(), mg = p.mgr || '', one = clientOf();
+  let list = v.clients.filter((r) => r.매출액 !== 0 || r.수량 !== 0);
+  let label = '전체 거래처';
+  if (scope === 'mgr') { if (!mg) return {err: '위쪽 담당자 칩에서 담당자를 먼저 골라주세요.'}; list = list.filter((r) => r.담당자.split(' / ').includes(mg)); label = `담당자 ${mg}`; }
+  if (scope === 'client') { list = list.filter((r) => r.거래처 === one); label = one; }
+  if (!list.length) return {err: '이 기간에 매출이 있는 거래처가 없어요.'};
+  const fc = forecast(), fcMo = fc ? Number(fc.month.slice(5, 7)) : 0, mm = repMonthly(), gb = guideBase();
+  const endMonth = gb ? gb.end.slice(0, 7) : v.e.slice(0, 7);
+  const today = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+  const pr = !!v.prior, sum = (f) => list.reduce((s, r) => s + (r[f] || 0), 0);
+  const tot = sum('매출액'), totPr = pr ? sum('전년매출액') : null;
+  const fcOf = (n) => { const o = fc && fc.by.get(n); return o && o.누적 > 0 ? o : null; };
+  const fcSum = list.reduce((s, r) => s + (fcOf(r.거래처)?.예상 || 0), 0);
+  const kpi = (k, val, cls) => `<div><span>${esc(k)}</span><b${cls ? ` class="${cls}"` : ''}>${esc(val)}</b></div>`;
+  const sub = (extra) => `<p class="rp-sub">${esc(label)} · 기간 ${v.s} ~ ${v.e}${extra || ''} · 데이터 기준 ${gb ? gb.end : v.e} · 작성 ${today} · 금액 VAT 제외</p>`;
+  let h = '';
+  if (scope !== 'client') {
+    h += `<section class="rp-page"><h1>온라인팀 거래처 매출 보고서</h1>${sub()}<div class="rp-kpis">`;
+    h += kpi('기간 매출', krw(tot)) + kpi('전년 동기', pr ? krw(totPr) : '자료 없음');
+    h += kpi('전년 대비', pr && totPr > 0 ? sgn((tot - totPr) / totPr) : '—', pr && totPr > 0 ? (tot >= totPr ? 'up' : 'dn') : '');
+    h += kpi('거래처 수', `${list.length}곳`) + kpi(fc ? `${fcMo}월 예상 (직매입 제외)` : '예상', fc ? krw(fcSum) : '—') + '</div>';
+    if (fc) h += `<p class="rp-note">${fcMo}월 예상 = ${fcMo}월 1~${fc.elapsed}일 매출 ÷ ${fc.elapsed} × ${fc.days}일, 직매입 거래처(${esc(fc.direct.join('·'))})는 빼고 계산.</p>`;
+    if (scope === 'all') {
+      const mgm = new Map();
+      for (const r of list) { const k = r.담당자.split(' / ')[0] || '미지정'; const o = mgm.get(k) || {n: 0, a: 0, p: 0, f: 0}; o.n++; o.a += r.매출액; o.p += r.전년매출액 || 0; o.f += fcOf(r.거래처)?.예상 || 0; mgm.set(k, o); }
+      h += `<h3>담당자별</h3><table><thead><tr><th class="l">담당자</th><th>거래처</th><th>매출(원)</th><th>비중</th><th>전년 동기(원)</th><th>전년 대비</th><th>${fcMo}월 예상(원)</th></tr></thead><tbody>`;
+      for (const [k, o] of [...mgm.entries()].sort((a, b) => b[1].a - a[1].a)) h += `<tr><td class="l">${esc(k)}</td><td>${o.n}곳</td><td>${won(o.a)}</td><td>${pct(tot ? o.a / tot : 0)}</td><td>${pr ? won(o.p) : '—'}</td>${chgCell(o.a, pr ? o.p : null)}<td>${o.f ? won(o.f) : '—'}</td></tr>`;
+      h += '</tbody></table>';
+    }
+    h += `<h3>거래처별</h3><table><thead><tr><th>#</th><th class="l">거래처</th><th class="l">담당자</th><th>매출(원)</th><th>비중</th><th>전년 동기(원)</th><th>전년 대비</th><th>${fcMo}월 예상(원)</th></tr></thead><tbody>`;
+    list.forEach((r, i) => { const f = fcOf(r.거래처); h += `<tr><td>${i + 1}</td><td class="l">${esc(r.거래처)}</td><td class="l">${esc(r.담당자)}</td><td>${won(r.매출액)}</td><td>${pct(tot ? r.매출액 / tot : 0)}</td><td>${pr ? won(r.전년매출액) : '—'}</td>${chgCell(r.매출액, pr ? r.전년매출액 : null)}<td>${f ? won(f.예상) : '—'}</td></tr>`; });
+    h += `</tbody><tfoot><tr><td></td><td class="l">합계</td><td></td><td>${won(tot)}</td><td>100%</td><td>${pr ? won(totPr) : '—'}</td>${chgCell(tot, pr ? totPr : null)}<td>${fcSum ? won(fcSum) : '—'}</td></tr></tfoot></table>`;
+    h += `<p class="rp-note">예상 칸이 '—'인 곳은 직매입 거래처이거나 ${fcMo}월 매출이 없는 거래처예요.</p></section>`;
+  }
+  for (const r of list) {
+    const f = fcOf(r.거래처), g = guideFor(r.거래처);
+    const skus = (v.skuByClient.get(r.거래처) || []).slice().sort((a, b) => b.매출액 - a.매출액).slice(0, 10);
+    h += `<section class="rp-page"><h2>${esc(r.거래처)}</h2>${sub(` · ${esc(r.채널)} · 담당 ${esc(r.담당자)}`).replace(esc(label) + ' · ', '')}<div class="rp-kpis">`;
+    h += kpi('기간 매출', krw(r.매출액)) + kpi('전년 동기', pr ? krw(r.전년매출액) : '자료 없음');
+    h += kpi('전년 대비', r.YoY == null ? '—' : sgn(r.YoY), r.YoY == null ? '' : r.YoY >= 0 ? 'up' : 'dn');
+    h += kpi('판매 SKU', `${r.SKU수}개`) + kpi(`${fcMo}월 예상`, f ? krw(f.예상) : '직매입·해당 없음') + '</div>';
+    if (mm) h += `<h3>최근 12개월 월별 매출 <small style="font-weight:400;color:#666">(파란 막대: 해당 월, 회색: 전년 같은 달, 숫자: 만원)</small></h3>${repChart(r.거래처, mm, endMonth)}`;
+    h += `<h3>SKU 상위 10 (기간 매출 기준)</h3><table><thead><tr><th>#</th><th class="l">품명</th><th class="l">품번</th><th>수량</th><th>전년 수량</th><th>매출(원)</th><th>비중</th></tr></thead><tbody>`;
+    skus.forEach((x, i) => { h += `<tr><td>${i + 1}</td><td class="l">${esc(x.품명)}</td><td class="l">${esc(x.품번)}</td><td>${won(x.수량)}</td><td>${x.전년수량 == null ? '—' : won(x.전년수량)}</td><td>${won(x.매출액)}</td><td>${pct(r.매출액 ? x.매출액 / r.매출액 : 0)}</td></tr>`; });
+    h += '</tbody></table>';
+    if (g) {
+      const li = (arr, fn) => (arr == null ? '<p class="rp-note">전년 자료 없음</p>' : arr.length ? '<ol>' + arr.map((it) => `<li>${esc(it.품명)}<small>${fn(it)}</small></li>`).join('') + '</ol>' : '<p class="rp-note">해당 품목 없음</p>');
+      const ch = (a, b) => (b > 0 ? sgn((a - b) / b) : '신규');
+      h += `<h3>매출 드라이브 품목 가이드 <small style="font-weight:400;color:#666">(최근 4주 ${md(g.g.w.rs)}~${md(g.g.w.re)} 기준)</small></h3><div class="rp-guide">`;
+      h += `<div class="g-up"><h4>뜨는 품목 — 더 밀어주기</h4>${li(g.up, (it) => `4주 ${krw(it.r)} · 앞 4주 ${krw(it.p)} (${ch(it.r, it.p)})`)}</div>`;
+      h += `<div class="g-dn"><h4>줄어든 품목 — 되살리기</h4>${li(g.down, (it) => `4주 ${krw(it.r)} · 전년 ${krw(it.l)} (${ch(it.r, it.l)})`)}</div>`;
+      h += `<div><h4>안 파는 인기 품목 — 넣어보기</h4>${li(g.fresh, (it) => `다른 거래처 90일 ${krw(it.a)} · ${it.cn}곳`)}</div></div>`;
+    }
+    h += '</section>';
+  }
+  return {html: h, name: `온라인팀_거래처매출보고서_${label.replace(/\s+/g, '')}_${v.s}~${v.e}`};
+}
+function printReport() {
+  const sel = document.getElementById('rep-scope'), out = buildReport(sel ? sel.value : 'all');
+  if (!out) return;
+  if (out.err) { alert(out.err); return; }
+  const box = document.getElementById('report'), t0 = document.title;
+  box.innerHTML = out.html;
+  document.body.classList.add('cl-printing');
+  document.title = out.name;
+  const done = () => { document.body.classList.remove('cl-printing'); box.innerHTML = ''; document.title = t0; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 50);
+}
+document.querySelectorAll('#rep-btn').forEach((b) => b.addEventListener('click', printReport));
+dash.onData(() => {
+  const o = document.querySelector('#rep-scope option[value=mgr]'), mg = dash.params().mgr;
+  if (o) o.textContent = mg ? `담당자 ${mg} 거래처` : '선택한 담당자 거래처 (칩을 먼저 고르세요)';
+  const c = document.querySelector('#rep-scope option[value=client]'), one = clientOf();
+  if (c) c.textContent = one ? `${one}만` : '선택한 거래처만';
+});
+
 /* ---------- SKU detail panel ---------- */
 function tabOf() {
   const t = dash.params().skutab;
@@ -1698,5 +1854,6 @@ dash.draw('sd-table', (el) => {
 });
 </script>
 </div>
+<div id="report" aria-hidden="true"></div>
 </body>
 </html>
